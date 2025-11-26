@@ -1,0 +1,56 @@
+# Environment specific files
+.env
+.env.local
+.env.production
+.env.development
+
+# Virtual environment
+venv/
+env/
+env.bak/
+.venv/
+.env.bak/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Logs
+logs/
+*.log
+
+# Database
+*.db
+*.db-journal
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Alembic
+alembic/versions/0x*.py
+
+# Poetry
+poetry.lock
