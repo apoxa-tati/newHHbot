@@ -62,6 +62,22 @@ class User(Base):
     resume_mime_type = Column(String, nullable=True)
     # Размер файла резюме
     resume_file_size = Column(Integer, nullable=True)
+    # Минимальная зарплата
+    min_salary = Column(Integer, nullable=True)
+    # Удаленность работы (станции метро, если применимо)
+    remote_work = Column(Integer, default=0)  # Используем Integer вместо Boolean для совместимости
+    # Только прямые работодатели
+    direct_employers_only = Column(Integer, default=0)  # Используем Integer вместо Boolean для совместимости
+    # Размер компании (1 - маленькая, 2 - средняя, 3 - крупная)
+    company_size = Column(Integer, nullable=True)
+    # Только ТОП-компании
+    top_companies_only = Column(Integer, default=0)  # Используем Integer вместо Boolean для совместимости
+    # Тип занятости (1 - полная, 2 - частичная, 3 - удаленная)
+    employment_type = Column(Integer, nullable=True)
+    # Свежесть вакансий (в днях)
+    vacancy_freshness_days = Column(Integer, default=3)  # По умолчанию последние 3 дня
+    # Станции метро (если применимо)
+    metro_stations = Column(JSON, nullable=True)  # Список станций метро
 
 
 class SearchQuery(Base):

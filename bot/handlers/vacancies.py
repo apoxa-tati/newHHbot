@@ -1,12 +1,12 @@
-from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery
+from aiogram import F, Router
 from aiogram.filters import Command
+from aiogram.types import CallbackQuery, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
 from bot.db.database import get_db_session
 from bot.db.user_repository import UserRepository
-from bot.db.vacancy_repository import VacancyRepository
 from bot.services import hh_service
 from bot.utils.logging import log_info
-
 
 router = Router()
 
@@ -26,52 +26,51 @@ async def vacancies_command(message: Message):
         user_repo = UserRepository(session)
         user = await user_repo.get_user_by_tg_id(tg_user_id)
 
-    if not user:
-        await message.answer("Вы еще не зарегистрированы. Используйте команду /start для начала.")
-        return
-
-    # Get recent vacancies for the user
-    # For now, getting top vacancies from HH without filters
-    # In the future, we'll use user's search_settings to filter
-    try:
-        # Use user's search settings or default values
-        search_settings = user.search_settings or {}
-        query = search_settings.get('position', 'разработчик')  # Default query
-        area_id = user.hh_area_id or 1  # Default to Moscow if not set
-
-        search_results = await hh_service.search_vacancies(
-            text=query,
-            area=area_id,
-            salary=search_settings.get('min_salary'),
-            experience=search_settings.get('experience')
-        )
-
-        if not search_results.get("items"):
-            await message.answer("К сожалению, не найдено вакансий по вашим критериям.")
+        if not user:
+            await message.answer("Вы еще не зарегистрированы. Используйте команду /start для начала.")
             return
 
-        # Prepare vacancies for display
-        vacancies = search_results["items"][:10]  # Get first 10 vacancies
+        # Get recent vacancies for the user
+        # For now, getting top vacancies from HH without filters
+        # In the future, we'll use user's search_settings to filter
+        try:
+            # Use user's search settings or default values
+            search_settings = user.search_settings or {}
+            query = search_settings.get('position', 'разработчик')  # Default query
+            area_id = user.hh_area_id or 1  # Default to Moscow if not set
 
-        # Format and send vacancies
-        for vacancy in vacancies[:5]:  # Send first 5 vacancies
-            vacancy_text = format_vacancy(vacancy)
+            search_results = await hh_service.search_vacancies(
+                text=query,
+                area=area_id,
+                salary=search_settings.get('min_salary'),
+                experience=search_settings.get('experience')
+            )
 
-            # Create inline keyboard with buttons for each vacancy
-            from aiogram.utils.keyboard import InlineKeyboardBuilder
-            keyboard = InlineKeyboardBuilder()
+            if not search_results.get("items"):
+                await message.answer("К сожалению, не найдено вакансий по вашим критериям.")
+                return
 
-            vacancy_id = vacancy.get('id')
-            keyboard.button(text="📄 Сгенерировать cover letter", callback_data=f"cover_{vacancy_id}")
-            keyboard.button(text="👎 Неинтересно", callback_data=f"skip_{vacancy_id}")
+            # Prepare vacancies for display
+            vacancies = search_results["items"][:10]  # Get first 10 vacancies
 
-            keyboard.adjust(1)
+            # Format and send vacancies
+            for vacancy in vacancies[:5]:  # Send first 5 vacancies
+                vacancy_text = format_vacancy(vacancy)
 
-            await message.answer(vacancy_text, reply_markup=keyboard.as_markup())
+                # Create inline keyboard with buttons for each vacancy
+                keyboard = InlineKeyboardBuilder()
 
-    except Exception as e:
-        await message.answer("Произошла ошибка при получении вакансий. Пожалуйста, попробуйте позже.")
-        log_info(f"Error getting vacancies for user {tg_user_id}: {e}", user_id=tg_user_id)
+                vacancy_id = vacancy.get('id')
+                keyboard.button(text="📄 Сгенерировать cover letter", callback_data=f"cover_{vacancy_id}")
+                keyboard.button(text="👎 Неинтересно", callback_data=f"skip_{vacancy_id}")
+
+                keyboard.adjust(1)
+
+                await message.answer(vacancy_text, reply_markup=keyboard.as_markup())
+
+        except Exception as e:
+            await message.answer("Произошла ошибка при получении вакансий. Пожалуйста, попробуйте позже.")
+            log_info(f"Error getting vacancies for user {tg_user_id}: {e}", user_id=tg_user_id)
 
 
 def format_vacancy(vacancy):
@@ -128,14 +127,12 @@ async def generate_cover_letter(callback: CallbackQuery):
         await callback.answer("Пользователь не найден", show_alert=True)
         return
 
-    # Check if user has LLM settings
+    # Check if user has LLM settings, otherwise use global settings
+
+    # Use user's LLM settings if available, otherwise use global settings
     if not user.llm_settings or not all(key in user.llm_settings for key in ['base_url', 'api_key', 'model']):
-        await callback.answer(
-            "Для генерации сопроводительного письма необходимо настроить LLM. "
-            "Используйте команду /search_settings и выберите 'Настройки LLM'.",
-            show_alert=True
-        )
-        return
+        # Using global settings from config
+        pass
 
     # Here we would call the OpenAI service to generate a cover letter
     # For now, just send a placeholder message

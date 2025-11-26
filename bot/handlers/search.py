@@ -1,26 +1,26 @@
-from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery
-from aiogram.filters import Command
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.context import FSMContext
-from typing import Optional
-import json
-from bot.db.database import get_db_session
-from bot.db.user_repository import UserRepository
-from bot.db.search_query_repository import SearchQueryRepository
-from bot.db.vacancy_repository import VacancyRepository
-from bot.db.user_search_result_repository import UserSearchResultRepository
-from bot.services import hh_service, openai_service
-from bot.utils.logging import log_info
-from .search_utils import (
-    execute_search,
-    cache_vacancies,
-    store_search_results,
-    create_pagination_keyboard,
-    format_search_page,
-    get_vacancies_from_db
-)
 
+import openai
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from bot.db.database import get_db_session
+from bot.db.search_query_repository import SearchQueryRepository
+from bot.db.user_repository import UserRepository
+from bot.db.user_search_result_repository import UserSearchResultRepository
+from bot.services import openai_service
+from bot.utils.logging import log_info
+
+from .search_utils import (
+    cache_vacancies,
+    create_pagination_keyboard_for_handler,
+    execute_search,
+    format_vacancy_with_buttons,
+    get_vacancies_from_db,
+    store_search_results,
+)
 
 router = Router()
 
@@ -74,7 +74,7 @@ async def process_search_query(message: Message, state: FSMContext):
     tg_user_id = message.from_user.id
     query_text = message.text
 
-    # Get user from database to check location
+    # Get user from database to check location and profile
     async for session in get_db_session():
         user_repo = UserRepository(session)
         user = await user_repo.get_user_by_tg_id(tg_user_id)
@@ -87,7 +87,7 @@ async def process_search_query(message: Message, state: FSMContext):
         # Create search query record
         search_query_repo = SearchQueryRepository(session)
 
-        # Prepare search parameters
+        # Prepare search parameters based on user profile
         search_params = {
             "area_id": user.hh_area_id,
             "text": query_text
@@ -99,9 +99,20 @@ async def process_search_query(message: Message, state: FSMContext):
             search_params=search_params
         )
 
-        # Perform search
+        # Prepare user preferences for search
+        user_preferences = {
+            'min_salary': user.min_salary,
+            'experience_years': user.experience_years,
+            'employment_type': user.employment_type,
+            'remote_work': user.remote_work,
+            'direct_employers_only': user.direct_employers_only,
+            'company_size': user.company_size,
+            'top_companies_only': user.top_companies_only,
+        }
+
+        # Perform search with user preferences
         try:
-            search_results = await execute_search(query_text, user.hh_area_id)
+            search_results = await execute_search(query_text, user.hh_area_id, user_preferences)
 
             if not search_results.get("vacancies"):
                 await message.answer("К сожалению, не найдено вакансий по вашему запросу.")
@@ -124,15 +135,30 @@ async def process_search_query(message: Message, state: FSMContext):
                 session, user.id, search_query.id, offset=0, limit=5
             )
 
-            # Format and send the results
-            formatted_page = await format_search_page(page_results, 1)
-            keyboard = await create_pagination_keyboard(
-                current_page=1,
-                total_results=search_query.results_count,
-                search_query_id=search_query.id
-            )
+            # Format and send the results individually with buttons
+            if page_results:
+                for result in page_results:
+                    user_search_result = result['user_search_result']
+                    vacancy = result['vacancy']
 
-            await message.answer(formatted_page, reply_markup=keyboard)
+                    vacancy_text, keyboard = await format_vacancy_with_buttons(
+                        vacancy=vacancy,
+                        user_search_result=user_search_result,
+                        search_query_id=search_query.id
+                    )
+
+                    await message.answer(vacancy_text, reply_markup=keyboard)
+
+                # Send pagination keyboard as a separate message
+                pagination_keyboard = await create_pagination_keyboard_for_handler(
+                    current_page=1,
+                    total_results=search_query.results_count,
+                    search_query_id=search_query.id
+                )
+                await message.answer("Страница 1 из N", reply_markup=pagination_keyboard)
+            else:
+                await message.answer("К сожалению, не найдено вакансий по вашему запросу.")
+
             await state.clear()
 
             log_info(f"Search completed for user {tg_user_id}", user_id=tg_user_id, query=query_text)
@@ -198,20 +224,41 @@ async def handle_pagination(callback: CallbackQuery):
             await callback.answer("Больше нет результатов", show_alert=True)
             return
 
-        # Format and update message
-        formatted_page = await format_search_page(page_results, new_page)
-        keyboard = await create_pagination_keyboard(
-            current_page=new_page,
-            total_results=total_count,
-            search_query_id=search_query_id
-        )
-
+        # Edit the original message to clear previous results
         try:
-            await callback.message.edit_text(formatted_page, reply_markup=keyboard)
-            await callback.answer()
+            await callback.message.edit_text("Загрузка вакансий...")
         except Exception:
-            # In case the message is too old
-            await callback.answer("Ошибка при обновлении страницы")
+            # Message might be too old to edit, that's okay
+            pass
+
+        # Format and send the results individually with buttons
+        if page_results:
+            for result in page_results:
+                user_search_result = result['user_search_result']
+                vacancy = result['vacancy']
+
+                vacancy_text, keyboard = await format_vacancy_with_buttons(
+                    vacancy=vacancy,
+                    user_search_result=user_search_result,
+                    search_query_id=search_query_id
+                )
+
+                await callback.message.answer(vacancy_text, reply_markup=keyboard)
+
+            # Calculate total pages
+            total_pages = (total_count + page_size - 1) // page_size
+
+            # Send updated pagination keyboard as a separate message
+            pagination_keyboard = await create_pagination_keyboard_for_handler(
+                current_page=new_page,
+                total_results=total_count,
+                search_query_id=search_query_id
+            )
+            await callback.message.answer(f"Страница {new_page} из {total_pages}", reply_markup=pagination_keyboard)
+        else:
+            await callback.message.answer("Больше вакансий не найдено.")
+
+        await callback.answer()
 
 
 @router.callback_query(F.data.startswith("generate_cover_letter_"))
@@ -234,14 +281,12 @@ async def handle_generate_cover_letter(callback: CallbackQuery):
         await callback.answer("Пользователь не найден", show_alert=True)
         return
 
-    # Check if user has LLM settings
+    # Check if user has LLM settings, otherwise use global settings
+
+    # Use user's LLM settings if available, otherwise use global settings
     if not user.llm_settings or not all(key in user.llm_settings for key in ['base_url', 'api_key', 'model']):
-        await callback.answer(
-            "Для генерации сопроводительного письма необходимо настроить LLM. "
-            "Используйте команду /search_settings и выберите 'Настройки LLM'.",
-            show_alert=True
-        )
-        return
+        # Using global settings from config - continue with generation
+        pass
 
     try:
         # Fetch the first few vacancies from this search query to use for cover letter generation
@@ -277,10 +322,127 @@ async def handle_generate_cover_letter(callback: CallbackQuery):
             }, user_info)
 
         if cover_letter:
+            # Ограничиваем длину сопроводительного письма для Telegram (максимум 4096 символов)
+            if len(cover_letter) > 4000:
+                cover_letter = cover_letter[:3997] + "..."
             await callback.message.answer(f"Ваше сопроводительное письмо:\n\n{cover_letter}")
             await callback.answer("Сопроводительное письмо сгенерировано!")
         else:
             await callback.answer("Не удалось сгенерировать сопроводительное письмо", show_alert=True)
 
+    except openai.APIStatusError as e:
+        if e.status_code == 402:
+            await callback.answer("Ошибка: недостаточно средств на аккаунте OpenRouter", show_alert=True)
+        else:
+            await callback.answer(f"Ошибка API: {str(e)}", show_alert=True)
     except Exception as e:
-        await callback.answer(f"Ошибка при генерации сопроводительного письма: {e}", show_alert=True)
+        error_message = f"Ошибка при генерации сопроводительного письма: {str(e)}"
+        # Ограничиваем длину сообщения до 200 символов, чтобы избежать ошибки MESSAGE_TOO_LONG
+        if len(error_message) > 200:
+            error_message = error_message[:197] + "..."
+        await callback.answer(error_message, show_alert=True)
+
+
+@router.callback_query(F.data.startswith("generate_resume_"))
+async def handle_generate_resume(callback: CallbackQuery):
+    """
+    Handle generate resume button
+    """
+    if not callback.from_user:
+        return
+
+    tg_user_id = callback.from_user.id
+    vacancy_id = callback.data.replace("generate_resume_", "")
+
+    # Get user profile for resume generation
+    async for session in get_db_session():
+        user_repo = UserRepository(session)
+        user = await user_repo.get_user_by_tg_id(tg_user_id)
+
+    if not user:
+        await callback.answer("Пожалуйста, сначала зарегистрируйтесь", show_alert=True)
+        return
+
+    try:
+        # Generate resume using the existing function
+        resume = await openai_service.generate_resume_for_vacancy(user, vacancy_id)
+
+        if resume:
+            # Ограничиваем длину резюме для Telegram (максимум 4096 символов)
+            if len(resume) > 4000:
+                resume = resume[:3997] + "..."
+            await callback.message.answer(f"Ваше резюме для вакансии:\n\n{resume}")
+            await callback.answer("Резюме сгенерировано!")
+        else:
+            await callback.answer("Не удалось сгенерировать резюме", show_alert=True)
+
+    except openai.APIStatusError as e:
+        if e.status_code == 402:
+            await callback.answer("Ошибка: недостаточно средств на аккаунте OpenRouter", show_alert=True)
+        else:
+            await callback.answer(f"Ошибка API: {str(e)}", show_alert=True)
+    except Exception as e:
+        error_message = f"Ошибка при генерации резюме: {str(e)}"
+        # Ограничиваем длину сообщения до 200 символов, чтобы избежать ошибки MESSAGE_TOO_LONG
+        if len(error_message) > 200:
+            error_message = error_message[:197] + "..."
+        await callback.answer(error_message, show_alert=True)
+
+
+@router.callback_query(F.data.startswith("generate_cover_letter_vacancy_"))
+async def handle_generate_cover_letter_for_vacancy(callback: CallbackQuery):
+    """
+    Handle generate cover letter for specific vacancy button
+    """
+    if not callback.from_user:
+        return
+
+    tg_user_id = callback.from_user.id
+    vacancy_id = callback.data.replace("generate_cover_letter_vacancy_", "")
+
+    # Get user profile for cover letter generation
+    async for session in get_db_session():
+        user_repo = UserRepository(session)
+        user = await user_repo.get_user_by_tg_id(tg_user_id)
+
+    if not user:
+        await callback.answer("Пожалуйста, сначала зарегистрируйтесь", show_alert=True)
+        return
+
+    try:
+        # Generate cover letter for specific vacancy
+        cover_letter = await openai_service.generate_cover_letter_for_vacancy(user, vacancy_id)
+
+        if cover_letter:
+            # Ограничиваем длину сопроводительного письма для Telegram (максимум 4096 символов)
+            if len(cover_letter) > 4000:
+                cover_letter = cover_letter[:3997] + "..."
+            await callback.message.answer(f"Ваше сопроводительное письмо для вакансии:\n\n{cover_letter}")
+            await callback.answer("Сопроводительное письмо сгенерировано!")
+        else:
+            await callback.answer("Не удалось сгенерировать сопроводительное письмо", show_alert=True)
+
+    except openai.APIStatusError as e:
+        if e.status_code == 402:
+            await callback.answer("Ошибка: недостаточно средств на аккаунте OpenRouter", show_alert=True)
+        else:
+            await callback.answer(f"Ошибка API: {str(e)}", show_alert=True)
+    except Exception as e:
+        error_message = f"Ошибка при генерации сопроводительного письма: {str(e)}"
+        # Ограничиваем длину сообщения до 200 символов, чтобы избежать ошибки MESSAGE_TOO_LONG
+        if len(error_message) > 200:
+            error_message = error_message[:197] + "..."
+        await callback.answer(error_message, show_alert=True)
+
+
+@router.callback_query(F.data.startswith("not_interesting_"))
+async def handle_not_interesting(callback: CallbackQuery):
+    """
+    Handle not interesting button
+    """
+    if not callback.from_user:
+        return
+
+    # Here you can implement logic to mark the vacancy as not interesting
+    # For now, we'll just acknowledge the action
+    await callback.answer("Спасибо за обратную связь! Вакансия отмечена как неинтересная.", show_alert=True)

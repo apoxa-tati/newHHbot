@@ -126,7 +126,16 @@ class UserRepository:
         skills: Optional[list] = None,
         level: Optional[str] = None,
         education: Optional[str] = None,
-        profile_complete: Optional[int] = None
+        profile_complete: Optional[int] = None,
+        city: Optional[str] = None,
+        min_salary: Optional[int] = None,
+        remote_work: Optional[int] = None,
+        direct_employers_only: Optional[int] = None,
+        company_size: Optional[int] = None,
+        top_companies_only: Optional[int] = None,
+        employment_type: Optional[int] = None,
+        vacancy_freshness_days: Optional[int] = None,
+        metro_stations: Optional[list] = None
     ) -> Optional[User]:
         """
         Обновить профиль пользователя
@@ -150,6 +159,24 @@ class UserRepository:
                     user.education = education
                 if profile_complete is not None:
                     user.profile_complete = profile_complete
+                if city is not None:
+                    user.city = city
+                if min_salary is not None:
+                    user.min_salary = min_salary
+                if remote_work is not None:
+                    user.remote_work = remote_work
+                if direct_employers_only is not None:
+                    user.direct_employers_only = direct_employers_only
+                if company_size is not None:
+                    user.company_size = company_size
+                if top_companies_only is not None:
+                    user.top_companies_only = top_companies_only
+                if employment_type is not None:
+                    user.employment_type = employment_type
+                if vacancy_freshness_days is not None:
+                    user.vacancy_freshness_days = vacancy_freshness_days
+                if metro_stations is not None:
+                    user.metro_stations = metro_stations
 
                 await self.session.commit()
                 await self.session.refresh(user)

@@ -1,13 +1,13 @@
 from aiogram import Router
-from aiogram.types import Message
 from aiogram.filters import CommandStart
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import Message
+
 from bot.db.database import get_db_session
 from bot.db.user_repository import UserRepository
 from bot.services import hh_service
 from bot.utils.logging import log_info
-
 
 router = Router()
 
@@ -44,24 +44,38 @@ async def start_command(message: Message, state: FSMContext):
 
     # Проверяем, установлен ли уже город
     if user and user.city:
-        # Если город уже установлен, отправляем стандартное приветствие
-        welcome_text = (
-            f"Привет, {first_name}! 👋\n\n"
-            f"Я HH Bot - ваш персональный помощник в поиске работы на hh.ru 🚀\n\n"
-            f"Вот что я умею:\n"
-            f"• 🔍 Поиск вакансий по ключевым словам\n"
-            f"• 📍 Указание местоположения для поиска\n"
-            f"• 📅 Пагинация результатов поиска\n"
-            f"• 💬 Анализ вакансий с помощью ИИ\n"
-            f"• 📋 Создание сопроводительных писем и резюме\n\n"
-            f"Доступные команды:\n"
-            f"/search - начать поиск вакансий\n"
-            f"/location - указать город для поиска\n"
-            f"/profile - посмотреть профиль\n"
-            f"/help - справка по командам\n\n"
-            f"Чтобы начать поиск, просто введите ключевые слова или воспользуйтесь командой /search"
-        )
-
+        # Если город уже установлен, проверяем, заполнен ли профиль
+        if user.profile_complete:
+            # Если профиль заполнен, отправляем стандартное приветствие
+            welcome_text = (
+                f"Привет, {first_name}! 👋\n\n"
+                f"Я HH Bot - ваш персональный помощник в поиске работы на hh.ru 🚀\n\n"
+                f"Вот что я умею:\n"
+                f"• 🔍 Поиск вакансий по ключевым словам\n"
+                f"• 📍 Указание местоположения для поиска\n"
+                f"• 💬 Анализ вакансий с помощью ИИ\n"
+                f"• 📋 Создание сопроводительных писем и резюме\n\n"
+                f"Доступные команды:\n"
+                f"/search - начать поиск вакансий\n"
+                f"/location - указать город для поиска\n"
+                f"/profile - посмотреть профиль\n"
+                f"/help - справка по командам\n\n"
+                f"Чтобы начать поиск, просто введите ключевые слова или воспользуйтесь командой /search"
+            )
+        else:
+            # Если профиль не заполнен, предлагаем заполнить
+            welcome_text = (
+                f"Привет, {first_name}! 👋\n\n"
+                f"Я HH Bot - ваш персональный помощник в поиске работы на hh.ru 🚀\n\n"
+                f"Для более точного поиска вакансий рекомендуем заполнить профиль.\n\n"
+                f"Доступные команды:\n"
+                f"/search - начать поиск вакансий\n"
+                f"/create_profile - создать профиль для поиска работы\n"
+                f"/location - указать город для поиска\n"
+                f"/profile - посмотреть профиль\n"
+                f"/help - справка по командам\n\n"
+                f"Чтобы начать поиск, просто введите ключевые слова или воспользуйтесь командой /search"
+            )
         await message.answer(welcome_text)
     else:
         # Если город не установлен, запрашиваем его
@@ -109,9 +123,11 @@ async def process_start_city(message: Message, state: FSMContext):
         if user:
             await message.answer(
                 f"Ваш город установлен на: {area['name']} (ID: {area['id']})\n\n"
-                f"Теперь вы можете использовать команду /search для поиска вакансий в вашем городе!\n\n"
+                f"Теперь вы можете использовать команду /search для поиска вакансий в вашем городе!\n"
+                f"Рекомендуем заполнить профиль для более точного подбора вакансий: /create_profile\n\n"
                 f"Доступные команды:\n"
                 f"/search - начать поиск вакансий\n"
+                f"/create_profile - создать профиль для поиска работы\n"
                 f"/profile - посмотреть профиль\n"
                 f"/help - справка по командам"
             )

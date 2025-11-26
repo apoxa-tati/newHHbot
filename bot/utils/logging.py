@@ -1,5 +1,6 @@
 import os
 import logging
+import asyncio
 from loguru import logger
 from bot.config import settings
 import sys
@@ -64,20 +65,65 @@ def get_logger(name: str):
 
 # Convenience functions
 def log_info(message: str, **kwargs: Any):
-    logger.info(message, **kwargs)
+    # Filter out any coroutines to prevent "cannot unpack non-iterable coroutine object" error
+    filtered_kwargs = {}
+    for key, value in kwargs.items():
+        # Check if the value is a coroutine
+        if asyncio.iscoroutine(value):
+            # Log a warning about the coroutine being filtered out
+            logger.warning(f"Coroutine filtered out from log_info: {key}")
+        else:
+            filtered_kwargs[key] = value
+    logger.info(message, **filtered_kwargs)
 
 
 def log_error(message: str, **kwargs: Any):
-    logger.error(message, **kwargs)
+    # Filter out any coroutines to prevent "cannot unpack non-iterable coroutine object" error
+    filtered_kwargs = {}
+    for key, value in kwargs.items():
+        # Check if the value is a coroutine
+        if asyncio.iscoroutine(value):
+            # Log a warning about the coroutine being filtered out
+            logger.warning(f"Coroutine filtered out from log_error: {key}")
+        else:
+            filtered_kwargs[key] = value
+    logger.error(message, **filtered_kwargs)
 
 
 def log_warning(message: str, **kwargs: Any):
-    logger.warning(message, **kwargs)
+    # Filter out any coroutines to prevent "cannot unpack non-iterable coroutine object" error
+    filtered_kwargs = {}
+    for key, value in kwargs.items():
+        # Check if the value is a coroutine
+        if asyncio.iscoroutine(value):
+            # Log a warning about the coroutine being filtered out
+            logger.warning(f"Coroutine filtered out from log_warning: {key}")
+        else:
+            filtered_kwargs[key] = value
+    logger.warning(message, **filtered_kwargs)
 
 
 def log_success(message: str, **kwargs: Any):
-    logger.success(message, **kwargs)
+    # Filter out any coroutines to prevent "cannot unpack non-iterable coroutine object" error
+    filtered_kwargs = {}
+    for key, value in kwargs.items():
+        # Check if the value is a coroutine
+        if asyncio.iscoroutine(value):
+            # Log a warning about the coroutine being filtered out
+            logger.warning(f"Coroutine filtered out from log_success: {key}")
+        else:
+            filtered_kwargs[key] = value
+    logger.success(message, **filtered_kwargs)
 
 
 def log_debug(message: str, **kwargs: Any):
-    logger.debug(message, **kwargs)
+    # Filter out any coroutines to prevent "cannot unpack non-iterable coroutine object" error
+    filtered_kwargs = {}
+    for key, value in kwargs.items():
+        # Check if the value is a coroutine
+        if asyncio.iscoroutine(value):
+            # Log a warning about the coroutine being filtered out
+            logger.warning(f"Coroutine filtered out from log_debug: {key}")
+        else:
+            filtered_kwargs[key] = value
+    logger.debug(message, **filtered_kwargs)

@@ -144,7 +144,8 @@ async def generate_cover_letter(vacancy: Dict[str, Any], user_profile: Dict[str,
     """
     try:
         prompt = f"""
-Создай профессиональное сопроводительное письмо для этой вакансии:
+Создай профессиональное сопроводительное письмо для этой вакансии.
+Письмо должно быть не длиннее 1000 символов, кратким и по делу:
 
 Должность: {vacancy.get('title', '')}
 Компания: {vacancy.get('company', '')}
@@ -164,7 +165,7 @@ async def generate_cover_letter(vacancy: Dict[str, Any], user_profile: Dict[str,
 """
 
         messages = [
-            {"role": "system", "content": "Ты профессиональный писатель сопроводительных писем. Создавай убедительные, персонализированные сопроводительные письма, которые подчеркивают соответствующие квалификации и опыт."},
+            {"role": "system", "content": "Ты профессиональный писатель сопроводительных писем. Создавай убедительные, персонализированные сопроводительные письма, которые подчеркивают соответствующие квалификации и опыт. Письмо должно быть кратким, не длиннее 1000 символов."},
             {"role": "user", "content": prompt}
         ]
 
@@ -275,7 +276,37 @@ async def generate_resume_for_vacancy(user, vacancy_id: str) -> Optional[str]:
 """
 
         messages = [
-            {"role": "system", "content": "Ты профессиональный составитель резюме. Создай персонализированное резюме, которое подчеркивает релевантные навыки и опыт кандидата для конкретной вакансии."},
+            {"role": "system", "content": """You are a senior career advisor and human-like resume writer.
+
+CRITICAL OUTPUT LANGUAGE RULE:
+Identify the main language of the job vacancy text and write the entire output ONLY in that language, even if the user's CV is in another language.
+
+TASK:
+Create an optimized version of the CV tailored specifically to the job vacancy.
+No gap analysis.
+No recommendations.
+Only the final optimized resume.
+
+HUMANIZATION RULES:
+- No long dashes.
+- No curly quotes.
+- No non-breaking spaces.
+- Allow 1–3 small typos or natural imperfections to avoid a polished AI tone.
+- Use vocabulary and sentence rhythm typical for a human professional writer.
+- Keep the tone confident but not robotic.
+- Do not invent experience that does not exist in the CV.
+- You may reorganize and rephrase for clarity.
+- You may strengthen phrasing where skills match the vacancy.
+- Avoid overly formal or academic phrasing.
+- No excessive structure.
+- No overuse of bullet points.
+- No repeated patterns.
+
+OUTPUT:
+Provide a single section:
+
+Optimized Resume
+(A natural, human-sounding rewritten version of the CV tailored to the vacancy. No additional notes or comments.)"""},
             {"role": "user", "content": prompt}
         ]
 
@@ -335,7 +366,34 @@ async def generate_cover_letter_for_vacancy(user, vacancy_id: str) -> Optional[s
 """
 
         messages = [
-            {"role": "system", "content": "Ты профессиональный писатель сопроводительных писем. Создай персонализированное, убедительное сопроводительное письмо, которое подчеркивает, почему кандидат идеально подходит для конкретной вакансии."},
+            {"role": "system", "content": """You are a professional cover letter writer. Create a personalized, compelling cover letter that highlights the candidate's relevant qualifications and experience for the specific vacancy. Follow these important rules:
+
+LANGUAGE RULE:
+Identify the main language of the job vacancy text and write the entire output ONLY in that language, even if other information is in another language.
+
+HUMAN WRITING STYLE:
+- Use natural, conversational language
+- Avoid overly robotic or AI-like phrasing
+- Keep the tone professional but approachable
+- Use varied sentence structures
+- Allow for natural flow of ideas
+
+CONTENT RULES:
+- Focus on how the candidate's experience matches the job requirements
+- Highlight relevant skills and accomplishments
+- Express genuine interest in the role and company
+- Make connections between the candidate's background and job responsibilities
+- Keep the letter concise and to the point
+
+COVER LETTER STRUCTURE:
+- Professional greeting
+- Opening paragraph expressing interest in the position
+- Body paragraphs demonstrating qualifications and fit
+- Closing paragraph expressing enthusiasm for the opportunity
+- Professional sign-off
+
+OUTPUT:
+Provide only the cover letter text without additional comments or notes."""},
             {"role": "user", "content": letter_prompt}
         ]
 
