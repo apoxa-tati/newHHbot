@@ -1,14 +1,15 @@
-from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery
-from aiogram.filters import Command
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.context import FSMContext
-from bot.db.database import get_db_session
-from bot.db.user_repository import UserRepository
-from bot.utils.logging import log_info
 import os
 from pathlib import Path
 
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import Message
+
+from bot.db.database import get_db_session
+from bot.db.user_repository import UserRepository
+from bot.utils.logging import log_info
 
 router = Router()
 
@@ -128,11 +129,12 @@ async def process_resume_document(message: Message, state: FSMContext):
             f"Тип файла: {document.mime_type}\n\n"
             f"Теперь вы можете использовать ваше загруженное резюме при подаче заявок."
         )
+        log_info(f"Resume uploaded for user {tg_user_id}", user_id=tg_user_id, filename=filename)
     else:
         await message.answer("Произошла ошибка при сохранении резюме. Пожалуйста, попробуйте снова.")
+        log_info(f"Failed to upload resume for user {tg_user_id}", user_id=tg_user_id)
 
     await state.clear()
-    log_info(f"Resume uploaded for user {tg_user_id}", user_id=tg_user_id, filename=filename)
 
 
 @router.message(ResumeStates.waiting_for_resume)
@@ -168,7 +170,7 @@ async def view_resume_command(message: Message):
     if user.resume_path and user.resume_filename:
         file_size_mb = (user.resume_file_size or 0) / (1024 * 1024) if user.resume_file_size else 0
         await message.answer(
-            f"📄 Информация о вашем резюме:\n\n"
+            f"Информация о вашем резюме:\n\n"
             f"Имя файла: {user.resume_filename}\n"
             f"Тип файла: {user.resume_mime_type}\n"
             f"Размер файла: {file_size_mb:.2f} МБ\n"
@@ -193,36 +195,58 @@ async def remove_resume_command(message: Message):
 
     tg_user_id = message.from_user.id
 
-    # Check if user is registered
+    # ВСЕ операции в одной сессии БД!
     async for session in get_db_session():
         user_repo = UserRepository(session)
+
+        # Получаем пользователя
         user = await user_repo.get_user_by_tg_id(tg_user_id)
 
-    if not user:
-        await message.answer("Вы еще не зарегистрированы. Используйте команду /start для начала.")
-        return
+        if not user:
+            await message.answer("Вы еще не зарегистрированы. Используйте команду /start для начала.")
+            return
 
-    if user.resume_path and user.resume_filename:
-        # Remove resume info from database
-        async for session in get_db_session():
-            user_repo = UserRepository(session)
+        if not user.resume_path:
+            await message.answer(
+                "У вас нет загруженного резюме.\n\n"
+                "Используйте команду /upload_resume чтобы загрузить ваше резюме."
+            )
+            return
+
+        try:
+            # Сохраняем путь к файлу перед удалением из базы
+            resume_file_path = user.resume_path
+
+            # Удаляем резюме из базы данных - используем ТУ ЖЕ СЕССИЮ!
             user = await user_repo.remove_user_resume(tg_user_id)
 
-        # Try to delete the physical file if it exists
-        try:
-            if user and user.resume_path:
-                file_path = Path(user.resume_path)
-                if file_path.exists():
-                    file_path.unlink()
-        except Exception as e:
-            log_info(f"Error deleting resume file: {e}", user_id=tg_user_id)
+            if not user:
+                await message.answer("Произошла ошибка при удалении резюме из базы данных.")
+                return
 
-        await message.answer("Ваше резюме успешно удалено из системы.")
-    else:
-        await message.answer(
-            "У вас нет загруженного резюме.\n\n"
-            "Используйте команду /upload_resume чтобы загрузить ваше резюме."
-        )
+            # Удаляем физический файл
+            file_deletion_error = None
+            if resume_file_path:
+                file_path = Path(resume_file_path)
+                if file_path.exists():
+                    try:
+                        file_path.unlink()
+                        log_info(f"Resume file deleted: {resume_file_path}", user_id=tg_user_id)
+                    except Exception as e:
+                        file_deletion_error = e
+                        log_info(f"Error deleting resume file: {str(e)}", user_id=tg_user_id)
+                else:
+                    log_info(f"Resume file not found: {resume_file_path}", user_id=tg_user_id)
+
+            # Всегда отправляем сообщение об успехе, даже если файл не удалось удалить
+            await message.answer("Ваше резюме успешно удалено из системы.")
+
+            # Логируем успешное удаление из базы
+            log_info(f"Resume removed for user {tg_user_id}", user_id=tg_user_id)
+
+        except Exception as e:
+            log_info(f"Error removing resume: {str(e)}", user_id=tg_user_id)
+            await message.answer("Произошла ошибка при удалении резюме. Пожалуйста, попробуйте позже.")
 
 
 def register_resume_handlers(dp):
